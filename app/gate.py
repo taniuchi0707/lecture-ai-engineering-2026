@@ -34,10 +34,12 @@ EXPERIMENT = "lec08-gate"
 
 # 回答の中の出典「第N回・PDF p.N」。N（回）を取り出す
 CITATION = re.compile(r"第\s*(\d+)\s*回\s*[・･、,]?\s*PDF\s*p\.?\s*\d+")
-# 出典の回とページの並び。「第2回・PDF p.51, p.52」「第2回・PDF p.51-53」のように、1 つの出典に複数のページを書くことがある
-_PAGE_ITEM = r"p\.?\s*\d+(?:\s*[-–〜~]\s*(?:p\.?\s*)?\d+)?"
-CITED_PAGES = re.compile(rf"第\s*(\d+)\s*回\s*[・･、,]?\s*PDF\s*({_PAGE_ITEM}(?:\s*[,、，]\s*{_PAGE_ITEM})*)")
-PAGE = re.compile(r"p\.?\s*(\d+)(?:\s*[-–〜~]\s*(?:p\.?\s*)?(\d+))?")
+# 出典の回とページの並び。「第2回・PDF p.51, p.52」「第2回・PDF p.51-53」のように、1 つの出典に複数のページを書くことがある。
+# 2 つ目からは「p.」を省くこともある（「第1回・PDF p.34, 54」）。省いた数は、すぐ後ろが区切りか閉じ括弧のときだけページとみなす
+_RANGE = r"(?:\s*[-–〜~]\s*(?:p\.?\s*)?\d+)?"
+_NEXT_PAGE = rf"(?:p\.?\s*\d+{_RANGE}|\d+{_RANGE}(?=\s*(?:[,、，。)）\]]|$)))"
+CITED_PAGES = re.compile(rf"第\s*(\d+)\s*回\s*[・･、,]?\s*PDF\s*(p\.?\s*\d+{_RANGE}(?:\s*[,、，]\s*{_NEXT_PAGE})*)")
+PAGE = re.compile(r"(?:p\.?\s*)?(\d+)(?:\s*[-–〜~]\s*(?:p\.?\s*)?(\d+))?")
 MAX_PAGE_RANGE = 20
 CHECK_NAMES = {"citation": "出典", "searched": "検索", "no_search_error": "検索エラーなし", "expected_lecture": "根拠の回",
                "cited_pages_retrieved": "出典のページ"}

@@ -56,6 +56,10 @@ def test_cited_pages_reads_lists_and_ranges():
     assert gate.cited_pages("第2回 PDF p.51-53") == {(2, 51), (2, 52), (2, 53)}
     assert gate.cited_pages("（第1回・PDF p.3）と（第3回・PDF p.12、p.14）") == {(1, 3), (3, 12), (3, 14)}
     assert gate.cited_pages("講義資料第2回 p.52") == set()  # 決めた形でない書き方は出典に数えない
+    # 2 つ目から「p.」を省いた書き方（実際の回答にあった形）。後ろが区切りでない数はページにしない
+    assert gate.cited_pages("（第1回・PDF p.34, 54）") == {(1, 34), (1, 54)}
+    assert gate.cited_pages("（第1回・PDF p.34）、5つの工程") == {(1, 34)}
+    assert gate.cited_pages("第1回・PDF p.34, 5つの工程") == {(1, 34)}
 
 
 def test_case_fails_when_citing_unretrieved_page(monkeypatch):
