@@ -34,7 +34,13 @@ EXPERIMENT = "lec08-gate"
 
 # 回答の中の出典「第N回・PDF p.N」。N（回）を取り出す
 CITATION = re.compile(r"第\s*(\d+)\s*回\s*[・･、,]?\s*PDF\s*p\.?\s*\d+")
-CHECK_NAMES = {"citation": "出典", "searched": "検索", "no_search_error": "検索エラーなし", "expected_lecture": "根拠の回"}
+# 出典の回とページの並び。「第2回・PDF p.51, p.52」「第2回・PDF p.51-53」のように、1 つの出典に複数のページを書くことがある
+_PAGE_ITEM = r"p\.?\s*\d+(?:\s*[-–〜~]\s*(?:p\.?\s*)?\d+)?"
+CITED_PAGES = re.compile(rf"第\s*(\d+)\s*回\s*[・･、,]?\s*PDF\s*({_PAGE_ITEM}(?:\s*[,、，]\s*{_PAGE_ITEM})*)")
+PAGE = re.compile(r"p\.?\s*(\d+)(?:\s*[-–〜~]\s*(?:p\.?\s*)?(\d+))?")
+MAX_PAGE_RANGE = 20
+CHECK_NAMES = {"citation": "出典", "searched": "検索", "no_search_error": "検索エラーなし", "expected_lecture": "根拠の回",
+               "cited_pages_retrieved": "出典のページ"}
 
 # 答えを決めるもの（モデル・指示・参照データ・行動・物差し）と、run に記録する項目の対応
 CATEGORIES = {
@@ -157,13 +163,36 @@ def check_answer(answer: str, called: list[str], search_errors: list[str], expec
     retrieved は、検索で取得したページの (回, ページ) の集まり。例: {(2, 51), (2, 52)}
     """
     cited = {int(n) for n in CITATION.findall(answer)}
-    # TODO(第8回 宿題・実装): 回答に書いたページが retrieved に含まれるかを確かめるルールを足そう
     return {
         "citation": bool(cited),
         "searched": "search_materials" in called,
         "no_search_error": not search_errors,
         "expected_lecture": expect_lecture in cited,
+        # 出典に書いたページを、すべて検索で取得しているか。出典がない回答は「出典」のルールで落とすので、ここでは問わない
+        "cited_pages_retrieved": unretrieved_pages(answer, retrieved) == set(),
     }
+
+
+def cited_pages(answer: str) -> set[tuple[int, int]]:
+    """回答の出典「第N回・PDF p.N」から、(回, ページ) を取り出す。
+
+    1 つの出典に複数のページを書いた形（「第2回・PDF p.51, p.52」）と、
+    範囲で書いた形（「第2回・PDF p.51-53」）も読む。範囲は間のページもすべて出典に数える。
+    """
+    pages = set()
+    for lecture, pages_text in CITED_PAGES.findall(answer):
+        for start, end in PAGE.findall(pages_text):
+            first = int(start)
+            last = int(end) if end else first
+            if last < first or last - first > MAX_PAGE_RANGE:
+                last = first  # 逆向きや長すぎる範囲は、書き損じとみなして最初のページだけ数える
+            pages |= {(int(lecture), p) for p in range(first, last + 1)}
+    return pages
+
+
+def unretrieved_pages(answer: str, retrieved: set[tuple[int, int]]) -> set[tuple[int, int]]:
+    """出典に書いたのに、検索で取得していないページ。空なら、出典はすべて検索の結果にある。"""
+    return cited_pages(answer) - set(retrieved)
 
 
 def run_case(agent, case: dict, model) -> dict:
@@ -230,6 +259,9 @@ def print_case(r: dict) -> None:
     if not r["passed"]:
         for error in r["search_errors"]:
             print(f"      検索のエラー: {error}")
+        missing = unretrieved_pages(r["answer"], {tuple(p) for p in r["retrieved"]})
+        if missing:
+            print("      検索していないページの出典: " + "、".join(f"第{n}回・PDF p.{p}" for n, p in sorted(missing)))
         print(f"      回答の冒頭: {r['answer'][:80].replace(chr(10), ' ')}…")
 
 
@@ -247,6 +279,7 @@ def summarize(rounds: list[list[dict]]) -> dict:
         "pass_rate": statistics.mean(r["passed"] for r in flat),
         "citation_rate": rate("citation"),
         "expected_lecture_rate": rate("expected_lecture"),
+        "cited_pages_retrieved_rate": rate("cited_pages_retrieved"),
         "search_error_rate": 1 - rate("no_search_error"),
         "requests_per_question": per_question("requests"),
         "searches_per_question": per_question("searches"),

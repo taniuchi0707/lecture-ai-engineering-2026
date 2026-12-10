@@ -35,6 +35,36 @@ def test_citation_rule():
     assert not gate.check_answer("（第3回・PDF p.12）", searched, [], 2, pages)["expected_lecture"]
 
 
+def test_cited_pages_rule():
+    """出典のページが、検索で取得したページに含まれるか（宿題・実装で足したルール）。"""
+    searched = ["search_materials"]
+    ok = gate.check_answer("固定します（第2回・PDF p.52）", searched, [], 2, {(2, 52)})
+    assert ok["cited_pages_retrieved"]
+    ng = gate.check_answer("固定します（第2回・PDF p.99）", searched, [], 2, {(2, 52)})
+    assert not ng["cited_pages_retrieved"] and ng["citation"] and ng["expected_lecture"]
+    # 1 つの出典に複数のページ。1 ページでも検索していなければ不合格
+    assert gate.check_answer("第2回・PDF p.51, p.52", searched, [], 2, {(2, 51), (2, 52)})["cited_pages_retrieved"]
+    assert not gate.check_answer("第2回・PDF p.51, p.53", searched, [], 2, {(2, 51), (2, 52)})["cited_pages_retrieved"]
+    # 回が違えば、同じページ番号でも別のページ
+    assert not gate.check_answer("（第3回・PDF p.52）", searched, [], 2, {(2, 52)})["cited_pages_retrieved"]
+    # 出典がない回答は「出典」のルールで落とすので、このルールでは問わない
+    assert gate.check_answer("固定します。", searched, [], 2, set())["cited_pages_retrieved"]
+
+
+def test_cited_pages_reads_lists_and_ranges():
+    assert gate.cited_pages("第2回・PDF p.51, p.52") == {(2, 51), (2, 52)}
+    assert gate.cited_pages("第2回 PDF p.51-53") == {(2, 51), (2, 52), (2, 53)}
+    assert gate.cited_pages("（第1回・PDF p.3）と（第3回・PDF p.12、p.14）") == {(1, 3), (3, 12), (3, 14)}
+    assert gate.cited_pages("講義資料第2回 p.52") == set()  # 決めた形でない書き方は出典に数えない
+
+
+def test_case_fails_when_citing_unretrieved_page(monkeypatch):
+    monkeypatch.setattr("app.retrieval.search", lambda *args, **kwargs: [HIT])
+    r = gate.run_case(agent_module.agent, CASE, fake_model("元の重みは固定します（第2回・PDF p.99）"))
+    assert not r["passed"]
+    assert r["checks"]["citation"] and not r["checks"]["cited_pages_retrieved"]
+
+
 def test_case_passes_with_citation(monkeypatch):
     monkeypatch.setattr("app.retrieval.search", lambda *args, **kwargs: [HIT])
     r = gate.run_case(agent_module.agent, CASE, fake_model("元の重みは固定します（第2回・PDF p.52）"))
